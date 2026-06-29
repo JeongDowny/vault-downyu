@@ -49,3 +49,44 @@ test("처리 중 append 된 후보 보존", async () => {
   assert.equal(left.length, 1);
   assert.equal(left[0].text, "during");
 });
+
+// ── Phase 1 리팩터 검증 ────────────────────────────────────────────
+
+test("consolidateCandidates: dateOverride로 note id 날짜 지정", async () => {
+  const { c } = await fresh();
+  const { written } = await c.consolidateCandidates({
+    candTexts: ["헥토로 가자"],
+    cwd: "/x/danbiPay",
+    session: "s1",
+    dateOverride: "2024-01-15T10:00:00.000Z",
+    extractFn: async () => [{ gist: "결제 헥토 선택", verbatim: "헥토로 가자", type: "fact", tags: [] }],
+    embedFn: async (t) => [t.length, 1],
+  });
+  assert.equal(written.length, 1);
+  assert.ok(written[0].startsWith("20240115-"), `id가 20240115-로 시작해야 함: ${written[0]}`);
+});
+
+test("consolidateCandidates: extractFn 실패 시 throw (후보 보존 위임)", async () => {
+  const { c } = await fresh();
+  await assert.rejects(
+    () => c.consolidateCandidates({
+      candTexts: ["test"],
+      extractFn: async () => { throw new Error("ollama down"); },
+      embedFn: async () => [1, 0],
+    }),
+    /ollama down/
+  );
+});
+
+test("run: extractFn 실패 시 후보 보존(removeFirst 안 함)", async () => {
+  const { c, cand } = await fresh();
+  cand.append({ text: "보존되어야 함", session: "s", cwd: "/x" });
+  const n = await c.run({
+    extractFn: async () => { throw new Error("fail"); },
+    embedFn: async () => [1, 0],
+  });
+  assert.equal(n, 0);
+  const left = cand.loadAll();
+  assert.equal(left.length, 1);
+  assert.equal(left[0].text, "보존되어야 함");
+});
