@@ -32,6 +32,8 @@ export async function run(stdinText, embedFn = _embed) {
 }
 
 async function main() {
+  // claude/codex CLI 자식 세션에서 훅 재귀 실행 차단
+  if (process.env.VAULT_DOWNY_EXTRACTING) process.exit(0);
   const chunks = [];
   for await (const c of process.stdin) chunks.push(c);
   process.stdout.write(await run(chunks.join("")));

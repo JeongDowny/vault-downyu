@@ -18,5 +18,9 @@ export async function run(stdinText) {
     append({ text: redactedText, session: ev.session_id || "", cwd: ev.cwd, digest: sessionDigest(tp), originHint });
   } catch (e) { process.stderr.write(`capture: ${e}\n`); }
 }
-async function main() { const c = []; for await (const x of process.stdin) c.push(x); await run(c.join("")); process.exit(0); }
+async function main() {
+  // claude/codex CLI 자식 세션에서 훅 재귀 실행 차단
+  if (process.env.VAULT_DOWNY_EXTRACTING) process.exit(0);
+  const c = []; for await (const x of process.stdin) c.push(x); await run(c.join("")); process.exit(0);
+}
 if (import.meta.url === `file://${process.argv[1]}`) main();
