@@ -3,6 +3,7 @@
 import { embed as _embed } from "../lib/embed.mjs";
 import { loadIndex } from "../lib/index.mjs";
 import { buildQuery, rank, formatInjection } from "../lib/retrieve.mjs";
+import { lastTurnPair } from "../lib/transcript.mjs";
 import { logRetrieval } from "../lib/metrics.mjs";
 
 function wrap(text) {
@@ -16,8 +17,17 @@ export async function run(stdinText, embedFn = _embed) {
   try { ev = JSON.parse(stdinText || "{}"); } catch { return wrap(""); }
   const prompt = (ev.prompt || "").trim();
   if (!prompt) return wrap("");
+  // 짧은/지시어성 쿼리("이거 왜?")는 지시대상이 직전 assistant 발화 → 맥락 보강.
+  // 긴 쿼리는 그대로(맥락 추가 시 주제 드리프트 위험).
+  const prev = [];
+  if (prompt.length < 20 && ev.transcript_path) {
+    try {
+      const { prevAssistant } = lastTurnPair(ev.transcript_path);
+      if (prevAssistant) prev.push(prevAssistant.slice(0, 300));
+    } catch {}
+  }
   let qv;
-  try { qv = await embedFn(buildQuery(prompt)); }
+  try { qv = await embedFn(buildQuery(prompt, prev)); }
   catch { return wrap("[memory: DEGRADED — embedder down]"); }
   try {
     const idx = loadIndex();

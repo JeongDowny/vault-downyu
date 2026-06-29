@@ -7,7 +7,7 @@ test("buildQuery 직전턴 포함", () => {
 });
 
 test("rank scope 강등", () => {
-  const idx = { dim: 2, rows: new Float32Array([1, 0, 1, 0]),
+  const idx = { dim: 2, rows: new Float32Array([0.8, 0.6, 0.8, -0.6]),
     meta: [{ id: "m", scope: { project: "quant" }, created: "c", origin: "user-originated", gist: "g1", tags: [] },
            { id: "o", scope: { project: "fin" }, created: "c", origin: "user-originated", gist: "g2", tags: [] }] };
   const out = rank([1, 0], idx, "/x/quant", 2);
@@ -23,7 +23,7 @@ test("formatInjection 빈/계약", () => {
 
 test("origin 가중 — model-proposed-approved가 user-originated보다 낮은 score", () => {
   const idx = {
-    dim: 2, rows: new Float32Array([1, 0, 1, 0]),
+    dim: 2, rows: new Float32Array([0.8, 0.6, 0.8, -0.6]),
     meta: [
       { id: "u", scope: {}, created: "2026-01-01", origin: "user-originated", gist: "g1", tags: [] },
       { id: "m", scope: {}, created: "2026-01-01", origin: "model-proposed-approved", gist: "g2", tags: [] },
@@ -49,7 +49,7 @@ test("formatInjection — verbatim 없으면 ↳ 없음", () => {
 
 test("superseded_by 있는 노트 제외", () => {
   const idx = {
-    dim: 2, rows: new Float32Array([1, 0, 1, 0]),
+    dim: 2, rows: new Float32Array([0.8, 0.6, 0.8, -0.6]),
     meta: [
       { id: "old", scope: {}, created: "2026-01-01", origin: "user-originated", gist: "old", tags: [], superseded_by: "new" },
       { id: "new", scope: {}, created: "2026-06-01", origin: "user-originated", gist: "new", tags: [], superseded_by: null },
@@ -62,7 +62,7 @@ test("superseded_by 있는 노트 제외", () => {
 
 test("created 최신이 동점에서 우선", () => {
   const idx = {
-    dim: 2, rows: new Float32Array([1, 0, 1, 0]),
+    dim: 2, rows: new Float32Array([0.8, 0.6, 0.8, -0.6]),
     meta: [
       { id: "older", scope: {}, created: "2026-01-01", origin: "user-originated", gist: "g", tags: [] },
       { id: "newer", scope: {}, created: "2026-06-01", origin: "user-originated", gist: "g", tags: [] },
@@ -90,7 +90,7 @@ test("rank: 전부 floor 미만이면 빈 배열", () => {
 test("rank: modality 가중 — committed가 exploring보다 동일 raw에서 상위", () => {
   // 두 벡터 모두 동일([1,0]) → raw cosine 동일. modality 가중으로 순서 결정
   const idx = {
-    dim: 2, rows: new Float32Array([1, 0, 1, 0]),
+    dim: 2, rows: new Float32Array([0.8, 0.6, 0.8, -0.6]),
     meta: [
       { id: "exp", scope: {}, created: "2026-01-01", origin: "user-originated", modality: "exploring", gist: "고민", tags: [] },
       { id: "com", scope: {}, created: "2026-01-01", origin: "user-originated", modality: "committed", gist: "결정", tags: [] },
@@ -99,6 +99,23 @@ test("rank: modality 가중 — committed가 exploring보다 동일 raw에서 �
   const out = rank([1, 0], idx, null, 2);
   assert.equal(out[0].id, "com", "committed가 exploring보다 상위");
   assert.ok(out[0].score > out[1].score, "committed score > exploring score");
+});
+
+test("rank: MMR — 근접중복 노트는 top-k에서 1개만", () => {
+  // 두 노트 벡터가 거의 동일([1,0],[1,0]) → 둘 다 쿼리 매칭하나 MMR이 중복 1개 제거
+  const idx = {
+    dim: 2, rows: new Float32Array([1, 0, 1, 0, 0.8, 0.6]),
+    meta: [
+      { id: "dup1", scope: {}, created: "2026-01-01", origin: "user-originated", modality: "committed", gist: "운영 브랜치 DB", tags: [] },
+      { id: "dup2", scope: {}, created: "2026-01-01", origin: "user-originated", modality: "committed", gist: "운영 브랜치 DB 재진술", tags: [] },
+      { id: "diff", scope: {}, created: "2026-01-01", origin: "user-originated", modality: "committed", gist: "다른 주제", tags: [] },
+    ]
+  };
+  const out = rank([1, 0], idx, null, 3);
+  const ids = out.map((m) => m.id);
+  // dup1/dup2 중 하나만, diff 포함
+  assert.ok(!(ids.includes("dup1") && ids.includes("dup2")), "근접중복은 1개만");
+  assert.ok(ids.includes("diff"), "구별되는 노트는 포함");
 });
 
 test("rank: rawScore 필드가 weighted score와 별도로 존재", () => {
