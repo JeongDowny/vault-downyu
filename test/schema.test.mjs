@@ -40,6 +40,18 @@ test("블록 리스트 태그 + 키순서 무관 + 따옴표", () => {
   assert.equal(n.verbatim, "");
 });
 
+test("parseNote: modality 파싱", () => {
+  const t = `---\nid: m1\norigin: user-originated\nmodality: exploring\ntags: []\n---\n\n## gist\n드리즐 써야되나\n`;
+  const n = parseNote(t, "/x/m1.md");
+  assert.equal(n.modality, "exploring");
+});
+
+test("parseNote: modality 없으면 committed 기본값", () => {
+  const t = `---\nid: m2\norigin: user-originated\ntags: []\n---\n\n## gist\n헥토로 결정\n`;
+  const n = parseNote(t, "/x/m2.md");
+  assert.equal(n.modality, "committed");
+});
+
 test("noteEmbedText: gist 우선 + verbatim 발췌 절단", () => {
   const t = `---\nid: n3\norigin: user-originated\ntags: []\n---\n\n## verbatim\n${"가".repeat(5000)}\n\n## gist\n짧은요약\n`;
   const n = parseNote(t, "/x/n3.md");
