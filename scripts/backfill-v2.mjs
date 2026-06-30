@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync, writeFileSync, appendFileSync, mkdirSync, existsSync } from "node:fs";
 import { join, basename, dirname } from "node:path";
 import { homedir } from "node:os";
-import { consolidateCandidates } from "../lib/consolidate.mjs";
+import { consolidateCandidates, loadDedupState } from "../lib/consolidate.mjs";
 import { embed } from "../lib/embed.mjs";
 import { extractNotes } from "../lib/extract.mjs";
 import { rebuild } from "../lib/index.mjs";
@@ -59,7 +59,7 @@ function extractHumanUtterances(filePath) {
 
     if (!t) continue;
     if (t.startsWith("<")) continue; // XML/시스템 태그
-    if (t.length < 40 || t.length > 3000) continue; // 너무 짧거나 긴 발화
+    if (t.length < 15 || t.length > 3000) continue; // 너무 짧거나 긴 발화 (15자: "헥토로 가자" 수준 회수)
     // hook 주입·시스템 리마인더·Caveat 등 노이즈 제외
     if (/command-name:/i.test(t) || /system-reminder/i.test(t) || /^Caveat/i.test(t)) continue;
     utterances.push(t);
@@ -151,7 +151,7 @@ async function main() {
   const validSessions = [];
   for (const filePath of allFiles) {
     const utterances = extractHumanUtterances(filePath);
-    if (utterances.length < 2) continue; // 사람 발화 2개 미만 제외
+    if (utterances.length < 1) continue; // 사람 발화 없는 세션 제외 (단일발화 세션 회수)
     // 자기호출 감지: vault-downy 자신의 추출 루프 오염 방지
     if (SELF_CALL_PATTERNS.some((p) => utterances.some((u) => u.includes(p)))) continue;
     const created = sessionCreated(filePath);
@@ -165,6 +165,10 @@ async function main() {
   mkdirSync(derivedDir(), { recursive: true });
   mkdirSync(notesDir(), { recursive: true });
   const processed = loadProcessedSessions();
+
+  // dedup state 1회 초기화 — 기존 인덱스 벡터 재사용, 재임베딩 없음 (O(n²) → O(n))
+  const dedupState = await loadDedupState(embed);
+  process.stdout.write(`dedup state: 기존 ${dedupState.gists.length}개 gist 로드됨 (재임베딩 없음)\n\n`);
 
   let sessionIdx = 0;
   let totalNotes = 0;
@@ -193,6 +197,7 @@ async function main() {
         origin: "user-originated",
         embedFn: embed,
         extractFn: extractNotes,
+        state: dedupState, // 누적 dedup — 재임베딩 없이 O(n) 처리
       });
       written = result.written;
       totalNotes += written.length;
