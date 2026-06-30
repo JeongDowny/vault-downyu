@@ -3,7 +3,7 @@ import assert from "node:assert";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
-import { extractNotes, ExtractError, isGrounded, tryBackends, parseJson } from "../lib/extract.mjs";
+import { extractNotes, ExtractError, isGrounded, tryBackends, parseJson, PROMPT } from "../lib/extract.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -163,6 +163,62 @@ test("extractNotes: isGrounded 위반 시 gist → verbatim 첫 문장 폴백(dr
   assert.equal(n.length, 1, "drop 아닌 폴백");
   // 폴백 gist는 verbatim 기반이어야 함
   assert.ok(isGrounded(n[0].gist, n[0].verbatim), "폴백 후 grounded 통과");
+});
+
+// ── C. durability 필드 — 일회성 자동 drop ────────────────────
+
+test("extractNotes: durability=low → drop (일회성 자동 제거)", async () => {
+  // VAULT_DOWNY_DURABILITY_DROP 기본 on. durability=low면 drop
+  process.env.VAULT_DOWNY_DURABILITY_DROP = "1";
+  global.fetch = mock(JSON.stringify({
+    notes: [
+      { gist: "구글번역 말고", verbatim: "구글번역 말고 직접 해줘", modality: "committed", durability: "low", tags: [] },
+      { gist: "앞으로 이 템플릿 사용", verbatim: "앞으로 보고서는 이 템플릿으로", modality: "committed", durability: "high", tags: [] },
+    ]
+  }));
+  const n = await extractNotes(["구글번역 말고 직접 해줘", "앞으로 보고서는 이 템플릿으로"], []);
+  assert.equal(n.length, 1, "durability=low 1건 drop, high 1건 유지");
+  assert.equal(n[0].gist, "앞으로 이 템플릿 사용", "high만 남음");
+});
+
+test("extractNotes: durability=high → keep", async () => {
+  process.env.VAULT_DOWNY_DURABILITY_DROP = "1";
+  global.fetch = mock(JSON.stringify({
+    notes: [{ gist: "항상 이 방식 사용", verbatim: "앞으로 항상 TDD로 개발", modality: "committed", durability: "high", tags: [] }]
+  }));
+  const n = await extractNotes(["앞으로 항상 TDD로 개발"], []);
+  assert.equal(n.length, 1, "durability=high는 keep");
+});
+
+test("extractNotes: durability 누락 → keep (과삭제 방지)", async () => {
+  process.env.VAULT_DOWNY_DURABILITY_DROP = "1";
+  global.fetch = mock(JSON.stringify({
+    notes: [{ gist: "결제는 헥토로", verbatim: "결제는 헥토로 가자", modality: "committed", tags: [] }]
+    // durability 필드 없음
+  }));
+  const n = await extractNotes(["결제는 헥토로 가자"], []);
+  assert.equal(n.length, 1, "durability 누락 → 기본 keep");
+});
+
+test("extractNotes: DURABILITY_DROP=0 → low도 keep (토글 off)", async () => {
+  process.env.VAULT_DOWNY_DURABILITY_DROP = "0";
+  global.fetch = mock(JSON.stringify({
+    notes: [{ gist: "구글번역 말고", verbatim: "구글번역 말고 직접 해줘", modality: "committed", durability: "low", tags: [] }]
+  }));
+  const n = await extractNotes(["구글번역 말고 직접 해줘"], []);
+  assert.equal(n.length, 1, "DURABILITY_DROP=0이면 low도 keep");
+  // 테스트 후 원상복구
+  delete process.env.VAULT_DOWNY_DURABILITY_DROP;
+});
+
+test("PROMPT 문자열에 durability 필드 포함", () => {
+  // PROMPT 함수 export 후 내용 검증
+  const promptText = PROMPT("테스트 발화", "기존 메모리");
+  assert.ok(promptText.includes("durability"), "PROMPT에 durability 필드 설명 있어야 함");
+  assert.ok(
+    promptText.includes("high") && promptText.includes("low"),
+    "PROMPT에 high/low 옵션 명시"
+  );
 });
 
 // ── 재귀 가드: 4개 훅에 가드 코드 존재 확인 ──────────────────

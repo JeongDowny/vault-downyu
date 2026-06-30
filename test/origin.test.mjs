@@ -55,10 +55,10 @@ test("capture — originHint 저장", async () => {
   const d = mkdtempSync(join(tmpdir(), "vd-cap-"));
   process.env.VAULT_DOWNY_VAULT = d;
   const tp = join(d, "t.jsonl");
-  // user 발화는 assistant 제안과 무관 → user-originated
+  // 40자+ 발화 → 새 gate 공식(길이 기반 broad admit)으로 통과. user 발화는 assistant 제안과 무관 → user-originated
   writeFileSync(tp, [
     JSON.stringify({ type: "assistant", message: { role: "assistant", content: "뭔가 다른 주제" } }),
-    JSON.stringify({ type: "user", message: { role: "user", content: "앞으로 결제는 헥토로 결정했다" } }),
+    JSON.stringify({ type: "user", message: { role: "user", content: "앞으로 결제는 헥토로 가기로 결정했으며 다른 PG사는 검토하지 않기로 함" } }),
   ].join("\n"));
   const cap = await import("../hooks/capture.mjs?" + Math.random());
   await cap.run(JSON.stringify({ transcript_path: tp, session_id: "s1", cwd: "/x" }));
