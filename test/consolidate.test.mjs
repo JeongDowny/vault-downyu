@@ -38,9 +38,13 @@ test("후보→노트 작성 + removeFirst", async () => {
 });
 
 test("코사인>0.9 의미중복 스킵", async () => {
-  const { d, c, cand } = await fresh();
+  const { d, c, idx } = await freshFull();
+  const cand = await import("../lib/candidates.mjs?" + Math.random());
+  // 기존 노트를 인덱스에 등록(실사용: consolidate가 매번 rebuild해 노트=인덱스 동기).
+  // loadDedupState가 인덱스에서 기존 벡터를 읽으므로 인덱스에 있어야 dedup 됨.
   writeFileSync(join(d, "notes", "old.md"),
     "---\nid: old\norigin: user-originated\ntags: []\n---\n\n## gist\n결제는 헥토\n", "utf8");
+  await idx.rebuild([{ id: "old", gist: "결제는 헥토", verbatim: "", tags: [] }], async () => [1, 0]);
   cand.append({ text: "x", session: "s", cwd: "/x" });
   // 모든 임베딩 동일 벡터 → 기존과 코사인 1.0 → 스킵
   const n = await c.run({
