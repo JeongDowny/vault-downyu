@@ -52,6 +52,26 @@ test("parseNote: modality 없으면 committed 기본값", () => {
   assert.equal(n.modality, "committed");
 });
 
+// ── T13: superseded_by / valid_until 파싱 (w3-retrieve의 말단필터가 이 필드를 읽음) ──
+
+test("parseNote: superseded_by 파싱", () => {
+  const t = `---\nid: n4\nsuperseded_by: 20260706-new-note\ntags: []\n---\n\n## gist\n낡은 결정\n`;
+  const n = parseNote(t, "/x/n4.md");
+  assert.equal(n.supersededBy, "20260706-new-note");
+});
+
+test("parseNote: superseded_by 없으면 null", () => {
+  const t = `---\nid: n5\ntags: []\n---\n\n## gist\n최신 결정\n`;
+  const n = parseNote(t, "/x/n5.md");
+  assert.equal(n.supersededBy, null);
+});
+
+test("parseNote: valid_until 파싱", () => {
+  const t = `---\nid: n6\nvalid_until: 2026-12-31\ntags: []\n---\n\n## gist\n한시적 결정\n`;
+  const n = parseNote(t, "/x/n6.md");
+  assert.equal(n.validUntil, "2026-12-31");
+});
+
 test("noteEmbedText: gist 우선 + verbatim 발췌 절단", () => {
   const t = `---\nid: n3\norigin: user-originated\ntags: []\n---\n\n## verbatim\n${"가".repeat(5000)}\n\n## gist\n짧은요약\n`;
   const n = parseNote(t, "/x/n3.md");

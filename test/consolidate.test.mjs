@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert";
-import { mkdtempSync, mkdirSync, writeFileSync, readdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readdirSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -197,4 +197,188 @@ test("consolidateCandidates: state mutate — 첫 호출 결과가 둘째 호출
     state,
   });
   assert.equal(r2.written.length, 0, "2차 호출에서 state 기반 중복 스킵");
+});
+
+// ── T13: supersede 후보 탐지 + 확인 큐 ──────────────────────────────
+
+// supersede-queue.jsonl은 homedir() 기준 경로라 실제 $HOME을 건드리지 않도록
+// 매 테스트마다 임시 HOME으로 격리한다.
+async function withFakeHome(fn) {
+  const fakeHome = mkdtempSync(join(tmpdir(), "vd-home-"));
+  const original = process.env.HOME;
+  process.env.HOME = fakeHome;
+  try { return await fn(fakeHome); } finally { process.env.HOME = original; }
+}
+
+function readQueueLines(fakeHome) {
+  const p = join(fakeHome, ".claude", "vault-downy", "supersede-queue.jsonl");
+  if (!existsSync(p)) return [];
+  return readFileSync(p, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l));
+}
+
+test("T13: 동일 canonical project + 코사인>0.6 과거 committed 노트 → 큐에 후보 기록", async () => {
+  await withFakeHome(async (fakeHome) => {
+    const { d, c, idx } = await freshFull();
+    // 벡터: old=[1,0], new=[0.7, sqrt(1-0.49)] → cosine 0.7 (0.6 초과, 0.9 미만 — dedup 아님)
+    const vecMap = {
+      "결제는 헥토로 결정": [1, 0],
+      "결제는 토스로 변경 결정": [0.7, Math.sqrt(1 - 0.49)],
+    };
+    const embedFn = async (t) => vecMap[t] || [0, 1];
+    await idx.rebuild(
+      [{ id: "old-hecto", gist: "결제는 헥토로 결정", verbatim: "", tags: [], modality: "committed", scope: { project: "dnd-web" } }],
+      embedFn
+    );
+    writeFileSync(join(d, "notes", "old-hecto.md"),
+      "---\nid: old-hecto\nmodality: committed\nscope:\n  project: dnd-web\ntags: []\n---\n\n## gist\n결제는 헥토로 결정\n", "utf8");
+
+    const cand = await import("../lib/candidates.mjs?" + Math.random());
+    cand.append({ text: "토스로 바꾼다", session: "s1", cwd: "/somewhere/dnd-web" });
+
+    const n = await c.run({
+      extractFn: async () => [{ gist: "결제는 토스로 변경 결정", verbatim: "결제 수단을 토스로 변경", modality: "committed", tags: [] }],
+      embedFn,
+    });
+    assert.equal(n, 1, "새 노트 1건 작성");
+
+    const lines = readQueueLines(fakeHome);
+    assert.equal(lines.length, 1, "supersede 후보 1건 기록돼야 함");
+    assert.equal(lines[0].candidate_old_id, "old-hecto");
+    assert.ok(lines[0].score > 0.6, "score는 0.6 초과여야 함");
+    assert.ok(lines[0].new_id, "new_id 포함");
+  });
+});
+
+test("T13: 다른 canonical project면 후보 기록 안 함", async () => {
+  await withFakeHome(async (fakeHome) => {
+    const { d, c, idx } = await freshFull();
+    const vecMap = {
+      "결제는 헥토로 결정": [1, 0],
+      "결제는 토스로 변경 결정": [0.7, Math.sqrt(1 - 0.49)],
+    };
+    const embedFn = async (t) => vecMap[t] || [0, 1];
+    await idx.rebuild(
+      [{ id: "old-hecto", gist: "결제는 헥토로 결정", verbatim: "", tags: [], modality: "committed", scope: { project: "dnd-web" } }],
+      embedFn
+    );
+    writeFileSync(join(d, "notes", "old-hecto.md"),
+      "---\nid: old-hecto\nmodality: committed\nscope:\n  project: dnd-web\ntags: []\n---\n\n## gist\n결제는 헥토로 결정\n", "utf8");
+
+    const cand = await import("../lib/candidates.mjs?" + Math.random());
+    // 다른 project(finance-dashboard) — dnd-web과 매칭되면 안 됨
+    cand.append({ text: "토스로 바꾼다", session: "s1", cwd: "/other/finance-dashboard" });
+
+    await c.run({
+      extractFn: async () => [{ gist: "결제는 토스로 변경 결정", verbatim: "결제 수단을 토스로 변경", modality: "committed", tags: [] }],
+      embedFn,
+    });
+
+    assert.equal(readQueueLines(fakeHome).length, 0, "다른 project면 후보 기록 안 됨");
+  });
+});
+
+test("T13: 이미 superseded_by 있는 과거 노트는 후보 비교 대상에서 제외", async () => {
+  await withFakeHome(async (fakeHome) => {
+    const { d, c, idx } = await freshFull();
+    const vecMap = {
+      "결제는 헥토로 결정": [1, 0],
+      "결제는 토스로 변경 결정": [0.7, Math.sqrt(1 - 0.49)],
+    };
+    const embedFn = async (t) => vecMap[t] || [0, 1];
+    await idx.rebuild(
+      [{ id: "old-hecto", gist: "결제는 헥토로 결정", verbatim: "", tags: [], modality: "committed", scope: { project: "dnd-web" }, supersededBy: "already-new" }],
+      embedFn
+    );
+    writeFileSync(join(d, "notes", "old-hecto.md"), "---\nid: old-hecto\n---\n\n## gist\n결제는 헥토로 결정\n", "utf8");
+
+    const cand = await import("../lib/candidates.mjs?" + Math.random());
+    cand.append({ text: "토스로 바꾼다", session: "s1", cwd: "/somewhere/dnd-web" });
+    await c.run({
+      extractFn: async () => [{ gist: "결제는 토스로 변경 결정", verbatim: "결제 수단을 토스로 변경", modality: "committed", tags: [] }],
+      embedFn,
+    });
+
+    assert.equal(readQueueLines(fakeHome).length, 0, "이미 superseded인 노트는 재후보 대상 아님");
+  });
+});
+
+test("markSuperseded: superseded_by 필드 없으면 추가", async () => {
+  const { c } = await fresh();
+  const d = mkdtempSync(join(tmpdir(), "vd-note-"));
+  const p = join(d, "old.md");
+  writeFileSync(p, "---\nid: old\ntags: []\n---\n\n## gist\n낡은 결정\n", "utf8");
+  c.markSuperseded(p, "20260706-new-decision");
+  const text = readFileSync(p, "utf8");
+  assert.match(text, /superseded_by: 20260706-new-decision/);
+});
+
+test("markSuperseded: 기존 superseded_by 있으면 갱신(중복 라인 생성 안 함)", async () => {
+  const { c } = await fresh();
+  const d = mkdtempSync(join(tmpdir(), "vd-note-"));
+  const p = join(d, "old.md");
+  writeFileSync(p, "---\nid: old\nsuperseded_by: prev-id\ntags: []\n---\n\n## gist\n낡은 결정\n", "utf8");
+  c.markSuperseded(p, "20260706-new-decision");
+  const text = readFileSync(p, "utf8");
+  const matches = text.match(/superseded_by:/g);
+  assert.equal(matches.length, 1, "필드가 중복되면 안 됨");
+  assert.match(text, /superseded_by: 20260706-new-decision/);
+});
+
+// ── T14: 세션당 예산 상한 ────────────────────────────────────────
+
+test("T14: 세션당 예산(BUDGET) 초과분은 쓰지 않음", async () => {
+  const d = mkdtempSync(join(tmpdir(), "vd-"));
+  process.env.VAULT_DOWNY_VAULT = d;
+  process.env.VAULT_DOWNY_CONSOLIDATE_BUDGET = "3";
+  mkdirSync(join(d, "notes"), { recursive: true });
+  try {
+    const c = await import("../lib/consolidate.mjs?budget" + Math.random());
+    const notes = Array.from({ length: 5 }, (_, i) => ({
+      gist: `결정사항 ${i}`, verbatim: `결정사항 ${i} 확정`, modality: "committed", tags: [],
+    }));
+    // 서로 직교하는 벡터로 0.9 근접중복에 걸리지 않게 함
+    const embedFn = async (t) => {
+      const i = Number(t.match(/\d+/)[0]);
+      const v = new Array(6).fill(0); v[i % 6] = 1; return v;
+    };
+    const { written, total } = await c.consolidateCandidates({
+      candTexts: ["x"],
+      extractFn: async () => notes,
+      embedFn,
+    });
+    assert.equal(written.length, 3, "예산(3) 초과분은 쓰지 않아야 함");
+    assert.equal(total, 5, "total은 추출된 전체 개수 유지");
+  } finally {
+    delete process.env.VAULT_DOWNY_CONSOLIDATE_BUDGET;
+  }
+});
+
+// ── 배선: loadIndex().corrupted → recoverIndex ──────────────────
+
+test("loadDedupState: 손상된 인덱스 → recoverIndex로 복구 후 state 구성", async () => {
+  const { d, c, idx } = await freshFull();
+  const embedFn = async () => [1, 0];
+  writeFileSync(join(d, "notes", "a.md"),
+    "---\nid: a\nmodality: committed\ntags: []\n---\n\n## gist\n복구 대상 노트\n", "utf8");
+  await idx.rebuild([{ id: "a", gist: "복구 대상 노트", verbatim: "", tags: [], modality: "committed" }], embedFn);
+
+  // vectors.bin을 의도적으로 손상(길이 불일치)시켜 loadIndex()가 corrupted:true를 반환하게 함
+  const vecPath = join(d, ".derived", "vectors.bin");
+  writeFileSync(vecPath, Buffer.alloc(3)); // dim*4바이트 배수가 아닌 임의 길이
+
+  const state = await c.loadDedupState(embedFn);
+  assert.ok(state.gists.includes("복구 대상 노트"), "recoverIndex로 재구성된 state여야 함");
+});
+
+test("loadDedupState: 복구 실패 시 에러 throw(안전 중단)", async () => {
+  const { d, idx } = await freshFull();
+  const c = await import("../lib/consolidate.mjs?failrecover" + Math.random());
+  const embedFn = async () => [1, 0];
+  writeFileSync(join(d, "notes", "a.md"),
+    "---\nid: a\nmodality: committed\ntags: []\n---\n\n## gist\n복구 대상 노트\n", "utf8");
+  await idx.rebuild([{ id: "a", gist: "복구 대상 노트", verbatim: "", tags: [], modality: "committed" }], embedFn);
+  writeFileSync(join(d, ".derived", "vectors.bin"), Buffer.alloc(3));
+
+  const failingEmbed = async () => { throw new Error("embed backend down"); };
+  await assert.rejects(() => c.loadDedupState(failingEmbed), /embed backend down/);
 });

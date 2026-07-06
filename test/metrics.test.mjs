@@ -34,6 +34,30 @@ test("logRetrieval — 예외 안 남 (fail-silent)", async () => {
   assert.doesNotThrow(() => logRetrieval({ corpus_size: 0 }));
 });
 
+test("logRetrieval — T9 확장 스키마 필드(cwd/project/prompt_head/raw_top30/candidates/empty) 그대로 기록", async () => {
+  const d = mkdtempSync(join(tmpdir(), "vd-met4-"));
+  process.env.VAULT_DOWNY_VAULT = d;
+  const { logRetrieval } = await import("../lib/metrics.mjs?" + Math.random());
+  logRetrieval({
+    cwd: "/repos/dnd-web",
+    project: "dnd-web",
+    prompt_head: "결정 사항 확인",
+    corpus_size: 2,
+    raw_top30: [{ id: "a", raw: 0.9 }],
+    candidates: [{ id: "a", raw: 0.9, weighted: 0.9 }],
+    injected_ids: ["a"],
+    empty: false,
+  });
+  const p = join(d, ".derived", "retrieval.jsonl");
+  const line = JSON.parse(readFileSync(p, "utf8").trim());
+  assert.equal(line.cwd, "/repos/dnd-web");
+  assert.equal(line.project, "dnd-web");
+  assert.equal(line.prompt_head, "결정 사항 확인");
+  assert.deepEqual(line.raw_top30, [{ id: "a", raw: 0.9 }]);
+  assert.deepEqual(line.candidates, [{ id: "a", raw: 0.9, weighted: 0.9 }]);
+  assert.equal(line.empty, false);
+});
+
 test("consolidate — content_hash frontmatter 포함", async () => {
   const d = mkdtempSync(join(tmpdir(), "vd-ch-"));
   process.env.VAULT_DOWNY_VAULT = d;
