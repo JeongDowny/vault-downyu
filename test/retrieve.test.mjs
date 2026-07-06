@@ -256,3 +256,55 @@ test("formatInjection: 새 HEADER — 단정 금지 문구 포함", () => {
   const t = formatInjection(results);
   assert.ok(t.includes("단정적 사실로 취급하지 마라"), "새 HEADER 포함");
 });
+
+// ── CONFIRMED 결함 수정 (Opus 리뷰) ────────────────────────────
+// 두 결함 모두 production이 항상 로드하는 mu(코퍼스 평균벡터)가 픽스처에 있어야
+// 재현된다 — mu가 없으면(기존 테스트들처럼) 센터링이 스킵돼 버그가 감춰진다.
+
+test("rank: 결함#1 MMR redundancy는 mu-centered 공간에서 계산돼야 함(anisotropy 오염 방지)", () => {
+  // A/Ap는 진짜 근접중복(centered 공간에서도 sim~0.99). B는 A와 mu(배경) 방향 성분을
+  // 공유해 raw 코사인은 높지만(anisotropy로 raw sim(A,B)=0.90) 실제 토픽(축2 vs 축3)은
+  // 전혀 다른, centered 공간에서 확실히 구별되는(sim(A,B)=0.19) 노트.
+  // redundancy를 raw로 계산하면(버그) A' 대신 Ap를 유지하고 B를 부당 배제한다.
+  const dim = 4;
+  const mu = new Float32Array([0.8, 0, 0, 0]);
+  const A_raw = [0.950666, 0.310217, 0, 0];
+  const Ap_raw = [0.965226, 0.261415, 0, 0]; // A와 거의 동일(진짜 근접중복)
+  const B_raw = [0.950666, 0, 0.310217, 0]; // A와 raw는 유사해 보이나 실제 토픽은 다름
+  const q_raw = [0.916099, 0.323329, 0.237108, 0];
+  const rows = new Float32Array([...A_raw, ...Ap_raw, ...B_raw]);
+  const idx = {
+    dim, rows, mu,
+    meta: [
+      { id: "A", scope: {}, created: "2026-01-01", modality: "committed", gist: "A", tags: [] },
+      { id: "Ap", scope: {}, created: "2026-01-02", modality: "committed", gist: "A의 재진술(근접중복)", tags: [] },
+      { id: "B", scope: {}, created: "2026-01-03", modality: "committed", gist: "실제로 다른 주제(B)", tags: [] },
+    ],
+  };
+  const { results } = rank(q_raw, idx, null, 2);
+  const ids = results.map((m) => m.id);
+  assert.ok(ids.includes("B"), "centered 공간에서 진짜 다른 주제인 B는 유지돼야 함");
+  assert.ok(!ids.includes("Ap"), "centered 공간에서 진짜 근접중복인 Ap는 배제돼야 함");
+});
+
+test("rank: 결함#2 통계 게이트가 음수 아웃라이어 하나로 관련 top1까지 과필터하면 안 됨", () => {
+  // top1(관련, raw 0.5) + 근접 후보 6개(raw 0.45, top1과 비슷한 수준으로 관련) +
+  // 강한 음수 아웃라이어 1개(raw -0.9, mean-centering 후 코퍼스 평균과 반대 방향인 노트).
+  // 전체(음수 포함) 8개로 mean/σ를 구하면 아웃라이어가 σ를 크게 부풀리고 mean을 낮춰
+  // threshold(mean+1σ)가 top1(0.5)보다 커져 전부 컷된다 — 양수 후보만으로 통계를 내면
+  // (여기선 양수 7개 < GATE_MIN_SAMPLE(8)이라 통계 컷 자체가 스킵돼) 정상 통과한다.
+  const dim = 2;
+  const mu = new Float32Array([0.5, 0]);
+  const q_raw = [1, 0];
+  const docRaw = (v) => [0.5 + v, Math.sqrt(Math.max(0, 1 - v * v))];
+  const values = [0.5, 0.45, 0.45, 0.45, 0.45, 0.45, 0.45, -0.9];
+  const ids = ["top1", "c1", "c2", "c3", "c4", "c5", "c6", "outlier"];
+  const rows = new Float32Array(values.flatMap((v) => docRaw(v)));
+  const meta = ids.map((id, i) => ({
+    id, scope: {}, created: `2026-01-${String(i + 1).padStart(2, "0")}`, modality: "committed", gist: id, tags: [],
+  }));
+  const idx = { dim, rows, mu, meta };
+  const { results, empty } = rank(q_raw, idx, null, 3);
+  assert.equal(empty, false, "관련 top1이 있는데 빈 주입이면 안 됨");
+  assert.ok(results.some((m) => m.id === "top1"), "관련 top1 노트는 주입돼야 함");
+});
