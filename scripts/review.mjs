@@ -18,5 +18,5 @@ const notes = files
   .sort((a, b) => String(b.created).localeCompare(String(a.created)));
 
 for (const n of notes) {
-  process.stdout.write(`${n.id}\t${String(n.created).slice(0, 10)}\t${n.origin}\t${n.gist}\n`);
+  process.stdout.write(`${n.id}\t${String(n.created).slice(0, 10)}\t${n.modality}\t${n.gist}\n`);
 }
