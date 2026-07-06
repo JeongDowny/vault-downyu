@@ -3,7 +3,7 @@ import assert from "node:assert";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, dirname } from "node:path";
-import { extractNotes, ExtractError, isGrounded, tryBackends, parseJson, PROMPT } from "../lib/extract.mjs";
+import { extractNotes, ExtractError, isGrounded, tryBackends, parseJson, PROMPT, extractViaClaude, extractViaCodex, extractViaOllama } from "../lib/extract.mjs";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -211,6 +211,28 @@ test("extractNotes: DURABILITY_DROP=0 → low도 keep (토글 off)", async () =>
   delete process.env.VAULT_DOWNY_DURABILITY_DROP;
 });
 
+// ── durability는 drop 판정용 신호일 뿐 저장 필드가 아님 ────────
+// (origin/type 축 제거 이후 type도 죽은 값이라 함께 미출력)
+
+test("extractNotes: 저장 노트 객체에 durability 키 없음 (drop 판정에만 쓰고 미저장)", async () => {
+  process.env.VAULT_DOWNY_DURABILITY_DROP = "1";
+  global.fetch = mock(JSON.stringify({
+    notes: [{ gist: "앞으로 이 템플릿 사용", verbatim: "앞으로 보고서는 이 템플릿으로", modality: "committed", durability: "high", tags: [] }]
+  }));
+  const n = await extractNotes(["앞으로 보고서는 이 템플릿으로"], []);
+  assert.equal(n.length, 1);
+  assert.ok(!("durability" in n[0]), "durability는 저장 노트에 없어야 함");
+});
+
+test("extractNotes: 저장 노트 객체에 type 키 없음 (origin/type 축 제거로 죽은 값)", async () => {
+  global.fetch = mock(JSON.stringify({
+    notes: [{ gist: "헥토 결정", verbatim: "헥토 결정 완료", type: "decision", tags: ["pg"] }]
+  }));
+  const n = await extractNotes(["헥토 결정 완료"], []);
+  assert.equal(n.length, 1);
+  assert.ok(!("type" in n[0]), "type은 저장 노트에 없어야 함 (consolidate가 더 이상 사용 안 함)");
+});
+
 test("PROMPT 문자열에 durability 필드 포함", () => {
   // PROMPT 함수 export 후 내용 검증
   const promptText = PROMPT("테스트 발화", "기존 메모리");
@@ -219,6 +241,34 @@ test("PROMPT 문자열에 durability 필드 포함", () => {
     promptText.includes("high") && promptText.includes("low"),
     "PROMPT에 high/low 옵션 명시"
   );
+});
+
+// ── 외부 CLI 전송분만 redactForExternal 적용(ollama 미적용) ──────
+
+test("extractViaClaude: 전송 프롬프트에 redactForExternal 적용(이메일 가림)", () => {
+  const prompt = "발화: 연락처는 test@example.com 입니다";
+  let sentPrompt;
+  const mockRunner = (cmd, args, input) => { sentPrompt = input; return '{"notes":[]}'; };
+  extractViaClaude(prompt, mockRunner);
+  assert.ok(!sentPrompt.includes("test@example.com"), "이메일 원문이 그대로 나가면 안 됨");
+  assert.ok(sentPrompt.includes("[EMAIL]"), "redact 라벨로 치환돼야 함");
+});
+
+test("extractViaCodex: 전송 프롬프트에 redactForExternal 적용(계좌형 숫자 가림)", () => {
+  const prompt = "발화: 입금 계좌 123-456-789012";
+  let sentPrompt;
+  const mockRunner = (cmd, args, input) => { sentPrompt = input; return '{"notes":[]}'; };
+  extractViaCodex(prompt, mockRunner);
+  assert.ok(sentPrompt.includes("[ACCOUNT]"), "계좌형 숫자는 redactForExternal에서만 가려짐");
+});
+
+test("extractViaOllama: 로컬 경로라 redact 미적용(원문 유지)", async () => {
+  const prompt = "발화: 연락처는 test@example.com 입니다";
+  let sentBody;
+  global.fetch = async (url, opts) => { sentBody = opts.body; return { ok: true, json: async () => ({ message: { content: '{"notes":[]}' } }) }; };
+  await extractViaOllama(prompt);
+  const parsed = JSON.parse(sentBody);
+  assert.ok(parsed.messages[0].content.includes("test@example.com"), "ollama는 로컬이라 원문 그대로 보내야 함");
 });
 
 // ── 재귀 가드: 4개 훅에 가드 코드 존재 확인 ──────────────────

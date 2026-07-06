@@ -82,3 +82,28 @@ test("lastTurnPair: 스킬 prefix 메시지 제외", () => {
   const { user } = lastTurnPair(p);
   assert.equal(user, "이전 실제 발화", "스킬 prefix 건너뛰고 실제 발화가 마지막");
 });
+
+// ── lastTurnPair 기본 동작 (origin.test.mjs에서 이전) ─────────────
+
+test("lastTurnPair — user+assistant 교대", () => {
+  const d = mkdtempSync(join(tmpdir(), "vd-tp-"));
+  const p = join(d, "t.jsonl");
+  writeFileSync(p, [
+    JSON.stringify({ type: "assistant", message: { role: "assistant", content: "첫 assistant 발화" } }),
+    JSON.stringify({ type: "user", message: { role: "user", content: "두번째 user 발화" } }),
+    JSON.stringify({ type: "assistant", message: { role: "assistant", content: "두번째 assistant 발화" } }),
+    JSON.stringify({ type: "user", message: { role: "user", content: "세번째 user 발화" } }),
+  ].join("\n"));
+  const pair = lastTurnPair(p);
+  assert.equal(pair.user, "세번째 user 발화");
+  assert.equal(pair.prevAssistant, "두번째 assistant 발화");
+});
+
+test("lastTurnPair — assistant 없음", () => {
+  const d = mkdtempSync(join(tmpdir(), "vd-tp2-"));
+  const p = join(d, "t.jsonl");
+  writeFileSync(p, JSON.stringify({ type: "user", message: { role: "user", content: "첫 발화" } }));
+  const pair = lastTurnPair(p);
+  assert.equal(pair.user, "첫 발화");
+  assert.equal(pair.prevAssistant, "");
+});
