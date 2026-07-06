@@ -1,0 +1,43 @@
+# vault-downy canonical project registry (레포 기본값).
+# 사용자별 오버라이드: ~/.claude/vault-downy/projects.yaml (있으면 병합, paths는 사용자 실제 경로로 채움)
+# 스키마: projects.<canonicalKey>.{aliases, paths, subscopes}
+# 번호 프리픽스(08_, 15_, 03_, 14_, 18_ 등)는 lib/projects.mjs가 조회 시 자동으로 벗겨내므로
+# 프리픽스만 다른 변형은 별도 alias로 등록할 필요 없다. aliases는 프리픽스 제거만으로 설명 안 되는
+# 표기 흔들림(별칭/약칭/한글 표기 등)만 수록한다.
+projects:
+  dnd-web:
+    aliases: [dnd, 01_dnd, dnd제안서]
+    paths: []
+    subscopes: []
+  enter-message:
+    aliases: []
+    paths: []
+    subscopes: [auto-issue-design, cost-tracking, md-preview-notif]
+  finance-dashboard:
+    aliases: []
+    paths: []
+    subscopes: []
+  blog:
+    aliases: []
+    paths: []
+    subscopes: []
+  jeongdaun:
+    aliases: []
+    paths: []
+    subscopes: []
+  enternext-skills:
+    aliases: []
+    paths: []
+    subscopes: []
+  taiwan_pcc_award:
+    aliases: []
+    paths: []
+    subscopes: []
+  medical_blog:
+    aliases: []
+    paths: []
+    subscopes: []
+  k-dia:
+    aliases: []
+    paths: []
+    subscopes: []

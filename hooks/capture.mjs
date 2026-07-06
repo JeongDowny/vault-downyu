@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 // Stop — 저장가치 신호면 후보 적재(LLM 0). fail-open.
 import { lastUserTurn, sessionDigest, lastTurnPair } from "../lib/transcript.mjs";
-import { classifyOrigin } from "../lib/origin.mjs";
 import { cheapScore, CHEAP_SCORE_MIN } from "../lib/gate.mjs";
 import { scan, redact } from "../lib/secrets.mjs";
 import { append } from "../lib/candidates.mjs";
@@ -14,8 +13,7 @@ export async function run(stdinText) {
     let text = pair.user || lastUserTurn(tp);
     if (!text || cheapScore(text) < CHEAP_SCORE_MIN) return;
     const redactedText = scan(text).length ? redact(text) : text;
-    const originHint = classifyOrigin(text, pair.prevAssistant);
-    append({ text: redactedText, session: ev.session_id || "", cwd: ev.cwd, digest: sessionDigest(tp), originHint });
+    append({ text: redactedText, session: ev.session_id || "", cwd: ev.cwd, digest: sessionDigest(tp) });
   } catch (e) { process.stderr.write(`capture: ${e}\n`); }
 }
 async function main() {

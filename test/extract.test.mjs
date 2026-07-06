@@ -211,6 +211,28 @@ test("extractNotes: DURABILITY_DROP=0 → low도 keep (토글 off)", async () =>
   delete process.env.VAULT_DOWNY_DURABILITY_DROP;
 });
 
+// ── durability는 drop 판정용 신호일 뿐 저장 필드가 아님 ────────
+// (origin/type 축 제거 이후 type도 죽은 값이라 함께 미출력)
+
+test("extractNotes: 저장 노트 객체에 durability 키 없음 (drop 판정에만 쓰고 미저장)", async () => {
+  process.env.VAULT_DOWNY_DURABILITY_DROP = "1";
+  global.fetch = mock(JSON.stringify({
+    notes: [{ gist: "앞으로 이 템플릿 사용", verbatim: "앞으로 보고서는 이 템플릿으로", modality: "committed", durability: "high", tags: [] }]
+  }));
+  const n = await extractNotes(["앞으로 보고서는 이 템플릿으로"], []);
+  assert.equal(n.length, 1);
+  assert.ok(!("durability" in n[0]), "durability는 저장 노트에 없어야 함");
+});
+
+test("extractNotes: 저장 노트 객체에 type 키 없음 (origin/type 축 제거로 죽은 값)", async () => {
+  global.fetch = mock(JSON.stringify({
+    notes: [{ gist: "헥토 결정", verbatim: "헥토 결정 완료", type: "decision", tags: ["pg"] }]
+  }));
+  const n = await extractNotes(["헥토 결정 완료"], []);
+  assert.equal(n.length, 1);
+  assert.ok(!("type" in n[0]), "type은 저장 노트에 없어야 함 (consolidate가 더 이상 사용 안 함)");
+});
+
 test("PROMPT 문자열에 durability 필드 포함", () => {
   // PROMPT 함수 export 후 내용 검증
   const promptText = PROMPT("테스트 발화", "기존 메모리");

@@ -20,13 +20,13 @@ valid_until: null
 캡처 게이트를 SessionEnd 1회 배치로 결정.
 `;
 
-test("기본 파싱", () => {
+test("기본 파싱 — origin/type은 죽은 축이라 잔존해도 무시된다", () => {
   const n = parseNote(NOTE, "/x/a.md");
   assert.equal(n.id, "n1");
-  assert.equal(n.origin, "user-originated");
+  assert.equal(n.origin, undefined, "origin 필드는 더 이상 파싱되지 않아야 함");
+  assert.equal(n.type, undefined, "type 필드는 더 이상 파싱되지 않아야 함");
   assert.equal(n.scope.project, "quant-agent-kr");
   assert.deepEqual(n.tags, ["decision", "claude-code"]);
-  assert.equal(n.type, "decision");
   assert.equal(n.validUntil, null);
   assert.ok(n.verbatim.includes("SessionEnd 배치"));
   assert.ok(n.gist.includes("1회 배치로 결정"));
